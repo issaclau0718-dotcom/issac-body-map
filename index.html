@@ -45,7 +45,14 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    button, input, select { font-family: inherit; }
+    button, input, select, label {
+      font-family: inherit;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: rgba(201, 169, 97, 0.25);
+    }
+    button, input[type="submit"], label.ex-item, label.auth-remember-row {
+      cursor: pointer;
+    }
 
     .app-shell {
       display: flex;
@@ -820,19 +827,24 @@
       inset: 0;
       z-index: 200;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
-      padding: 24px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: max(28px, 8vh) 20px 44px;
       background: radial-gradient(circle at 30% 25%, #193e63 0%, #0F2A43 52%, #071522 100%);
       transition: opacity 0.28s ease;
     }
     .auth-gate.is-hidden {
+      display: none !important;
       opacity: 0;
       pointer-events: none;
       visibility: hidden;
     }
     .auth-card {
       width: min(440px, 100%);
+      margin: auto 0;
+      flex-shrink: 0;
       background: var(--cream);
       border-radius: 18px;
       border: 1px solid rgba(201, 169, 97, 0.48);
@@ -1107,7 +1119,17 @@
 
         <label class="auth-field-label" for="auth-password">登入密碼</label>
         <div class="auth-input-wrap">
-          <input type="password" id="auth-password" class="auth-input" placeholder="請輸入存取密碼…" required />
+          <input
+            type="password"
+            id="auth-password"
+            class="auth-input"
+            placeholder="請輸入存取密碼…"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="go"
+            autocomplete="current-password"
+          />
           <button type="button" class="auth-toggle-btn" id="btn-toggle-pass">顯示</button>
         </div>
 
@@ -2131,6 +2153,8 @@ void main() {
       this.ghostMeshes = [];
       this.pickMeshes = [];
       this.loadedSystems = new Set();
+      this.deferredChunks = {};
+      this.loadingDeferred = {};
 
       this._initScene();
       this._bindEvents();
@@ -2153,7 +2177,9 @@ void main() {
         alpha: true,
         preserveDrawingBuffer: true
       });
-      this.renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
+      const ua = (global.navigator && global.navigator.userAgent) || '';
+      const isTouchTabletOrPhone = /iPad|iPhone|iPod|Android/i.test(ua) || ((global.navigator && global.navigator.platform === 'MacIntel') && (global.navigator.maxTouchPoints || 0) > 1);
+      this.renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, isTouchTabletOrPhone ? 1.5 : 2));
       this.renderer.setSize(w, h);
       this.renderer.outputEncoding = THREE.LinearEncoding;
       this.container.appendChild(this.renderer.domElement);
@@ -2251,33 +2277,48 @@ void main() {
           this.manifest = await manifestRes.json();
           this._setupManifestState();
 
-          const chunks = this.manifest.chunks;
-          const totalBytes = chunks.reduce((acc, c) => acc + (c.bytes || 1), 0);
+          const allChunks = this.manifest.chunks || [];
+          const coreChunks = [];
+          allChunks.forEach((c) => {
+            if (c.system === 'muscles' && !this.layers.muscles) {
+              this.deferredChunks[c.system] = c;
+            } else {
+              coreChunks.push(c);
+            }
+          });
+
+          const totalBytes = coreChunks.reduce((acc, c) => acc + (c.bytes || 1), 0);
           let loadedBytes = 0;
 
-          // Load priority chunks first (non-muscle) so body appears rapidly, then muscles
-          const ordered = chunks.slice().sort((a, b) => (a.system === 'muscles' ? 1 : 0) - (b.system === 'muscles' ? 1 : 0));
-          await Promise.all(
-            ordered.map(async (c) => {
-              const res = await fetch(`./atlas-data/${c.name}.bin`);
-              if (!res.ok) throw new Error(`無法載入 ${c.name}.bin`);
-              const buf = new Uint8Array(await res.arrayBuffer());
-              const geo = this._decodeChunk(buf);
-              this._addChunk(geo, c);
-              this.loadedSystems.add(c.system);
-              loadedBytes += c.bytes || 1;
+          // Fetch in batches and yield briefly between decodes so touch devices stay responsive
+          const batchSize = 3;
+          for (let i = 0; i < coreChunks.length; i += batchSize) {
+            const batch = coreChunks.slice(i, i + batchSize);
+            const payloads = await Promise.all(
+              batch.map(async (c) => {
+                const res = await fetch(`./atlas-data/${c.name}.bin`);
+                if (!res.ok) throw new Error(`無法載入 ${c.name}.bin`);
+                return { c, buf: new Uint8Array(await res.arrayBuffer()) };
+              })
+            );
+            for (const item of payloads) {
+              const geo = this._decodeChunk(item.buf);
+              this._addChunk(geo, item.c);
+              this.loadedSystems.add(item.c.system);
+              loadedBytes += item.c.bytes || 1;
               if (this.callbacks.onLoadProgress) {
                 this.callbacks.onLoadProgress(Math.min(1, loadedBytes / totalBytes));
               }
-            })
-          );
+              await new Promise((r) => setTimeout(r, 10));
+            }
+          }
         }
 
         this.ready = true;
         this._syncPieceStates();
         if (this.callbacks.onAtlasReady) {
           this.callbacks.onAtlasReady({
-            hasMuscles: this.loadedSystems.has('muscles')
+            hasMuscles: this.loadedSystems.has('muscles') || !!this.deferredChunks.muscles
           });
         }
       } catch (err) {
@@ -2694,6 +2735,7 @@ void main() {
         }
         const pt = e.touches ? e.touches[0] : e;
         if (this.pointerDown) {
+          if (e.touches) e.preventDefault();
           const dx = pt.clientX - this.lastPointer.x;
           const dy = pt.clientY - this.lastPointer.y;
           if (Math.abs(dx) > 2 || Math.abs(dy) > 2) this.pointerMoved = true;
@@ -2782,8 +2824,31 @@ void main() {
       this._syncPieceStates();
     }
 
+    async _loadDeferredLayer(layerName) {
+      const c = this.deferredChunks[layerName];
+      if (!c || this.loadingDeferred[layerName]) return;
+      this.loadingDeferred[layerName] = true;
+      try {
+        const res = await fetch(`./atlas-data/${c.name}.bin`);
+        if (!res.ok) throw new Error(`無法載入 ${c.name}.bin`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const geo = this._decodeChunk(buf);
+        this._addChunk(geo, c);
+        this.loadedSystems.add(c.system);
+        delete this.deferredChunks[layerName];
+        this._syncPieceStates();
+      } catch (err) {
+        console.error('Deferred layer load failed:', err);
+      } finally {
+        this.loadingDeferred[layerName] = false;
+      }
+    }
+
     setLayerVisible(layerName, visible) {
       this.layers[layerName] = !!visible;
+      if (visible && this.deferredChunks[layerName]) {
+        this._loadDeferredLayer(layerName);
+      }
       this._syncPieceStates();
     }
 
@@ -5557,15 +5622,17 @@ void main() {
     return H.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  function initAuthGate() {
+  function initAuthGate(onUnlocked) {
     const gate = $('auth-gate');
     const lockBtn = $('btn-lock-app');
     const expectedHash = (global.__ACCESS_PASS_HASH__ || '').trim();
     const salt = global.__ACCESS_SALT__ || '';
+    const isTouchDevice = 'ontouchstart' in global || (global.navigator && global.navigator.maxTouchPoints > 0);
 
     if (!gate || !expectedHash || expectedHash === '{{ACCESS' + '_PASS_HASH}}') {
       if (gate) gate.classList.add('is-hidden');
       if (lockBtn) lockBtn.style.display = 'none';
+      if (typeof onUnlocked === 'function') onUnlocked();
       return;
     }
 
@@ -5592,6 +5659,8 @@ void main() {
     }
 
     function unlockApp(remember) {
+      const passInput = $('auth-password');
+      if (passInput) passInput.blur();
       try {
         if (global.sessionStorage) global.sessionStorage.setItem(SESSION_KEY, expectedHash);
         if (global.localStorage) {
@@ -5609,6 +5678,7 @@ void main() {
       gate.classList.add('is-hidden');
       const errEl = $('auth-error');
       if (errEl) errEl.textContent = '';
+      if (typeof onUnlocked === 'function') onUnlocked();
     }
 
     function lockApp() {
@@ -5626,38 +5696,74 @@ void main() {
       if (passInput) passInput.value = '';
       if (errEl) errEl.textContent = '';
       gate.classList.remove('is-hidden');
-      setTimeout(() => {
-        if (passInput) passInput.focus();
-      }, 60);
+      if (!isTouchDevice) {
+        setTimeout(() => {
+          if (passInput) passInput.focus();
+        }, 60);
+      }
     }
 
     if (isStoredAuthValid()) {
       gate.classList.add('is-hidden');
+      if (typeof onUnlocked === 'function') onUnlocked();
     } else {
       gate.classList.remove('is-hidden');
-      setTimeout(() => {
-        const passInput = $('auth-password');
-        if (passInput) passInput.focus();
-      }, 80);
+      if (!isTouchDevice) {
+        setTimeout(() => {
+          const passInput = $('auth-password');
+          if (passInput) passInput.focus();
+        }, 80);
+      }
     }
 
     const form = $('auth-form');
-    if (form) {
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const passInput = $('auth-password');
-        const errEl = $('auth-error');
-        const rememberEl = $('auth-remember');
-        const val = passInput ? passInput.value : '';
-        const digest = sha256Hex(`${salt}:${val}`);
-        if (digest === expectedHash) {
-          unlockApp(!!(rememberEl && rememberEl.checked));
-        } else {
-          if (errEl) errEl.textContent = '密碼不正確，請重新輸入';
+    const submitBtn = $('btn-auth-submit');
+    let lastAttemptMs = 0;
+
+    function handleAuthSubmit(e) {
+      if (e) e.preventDefault();
+      const now = Date.now();
+      if (now - lastAttemptMs < 150) return;
+      lastAttemptMs = now;
+
+      const passInput = $('auth-password');
+      const errEl = $('auth-error');
+      const rememberEl = $('auth-remember');
+      const val = (passInput ? passInput.value : '').trim();
+
+      if (!val) {
+        if (errEl) errEl.textContent = '請輸入登入密碼';
+        if (form) {
           form.classList.remove('is-shake');
           void form.offsetWidth;
           form.classList.add('is-shake');
-          if (passInput) passInput.select();
+        }
+        if (passInput) passInput.focus();
+        return;
+      }
+
+      const digest = sha256Hex(`${salt}:${val}`);
+      if (digest === expectedHash) {
+        unlockApp(!!(rememberEl && rememberEl.checked));
+      } else {
+        if (errEl) errEl.textContent = '密碼不正確，請重新輸入';
+        if (form) {
+          form.classList.remove('is-shake');
+          void form.offsetWidth;
+          form.classList.add('is-shake');
+        }
+        if (passInput) passInput.select();
+      }
+    }
+
+    if (form) {
+      form.addEventListener('submit', handleAuthSubmit);
+    }
+    if (submitBtn) {
+      submitBtn.addEventListener('click', (e) => {
+        // Explicit click handler ensures iPad Safari submits reliably even if keyboard is dismissed
+        if (form) {
+          handleAuthSubmit(e);
         }
       });
     }
@@ -5679,74 +5785,88 @@ void main() {
   }
 
   function init() {
-    initAuthGate();
     loadFromUrlParams();
     syncDefaultCollapsedSystems();
     populateCustomOrganDropdown();
     renderDemoPresets();
-
-    const mount = $('canvas-mount');
-    const tooltip = $('hover-tooltip');
-    const loader = $('atlas-loader');
-    const loaderBar = $('atlas-loader-bar');
-    const loaderText = $('atlas-loader-text');
-    const orgDict = organMap();
-
-    viewer = new global.Body3DViewer(mount, ORGANS, {
-      onLoadProgress: (ratio) => {
-        const pct = Math.round(ratio * 100);
-        if (loaderBar) loaderBar.style.width = `${pct}%`;
-        if (loaderText) loaderText.textContent = `載入真實 3D 解剖結構… ${pct}%`;
-      },
-      onAtlasReady: (info) => {
-        state.hasMuscles = !!(info && info.hasMuscles);
-        if (loader) loader.classList.add('is-hidden');
-        refreshAll();
-      },
-      onLoadError: (err) => {
-        if (loaderText) {
-          loaderText.textContent = `3D 模型載入失敗：${err && err.message ? err.message : '請以本機伺服器或單檔離線版開啟'}`;
-        }
-      },
-      onOrganClick: (organId) => {
-        state.selectedOrganId = organId;
-        if (organId && viewer) {
-          viewer.flyToOrgan(organId);
-        }
-        renderRightPanel();
-      },
-      onOrganHover: (organId, piece, clientX, clientY) => {
-        if (!organId || !orgDict[organId]) {
-          tooltip.style.display = 'none';
-          return;
-        }
-        const org = orgDict[organId];
-        const isEx = excludedOrganIdsSet().has(organId);
-        const tag = state.noPolicyMode ? '無保單覆蓋' : isEx ? '含不保事項' : '受保範圍內';
-        const tagCls = state.noPolicyMode || isEx ? 'tt-red' : 'tt-green';
-        const pieceSub = piece ? `<span class="tt-sub">${escapeHtml(piece.en)}</span>` : '';
-        tooltip.innerHTML = `
-          <div class="tt-main">
-            <span class="tt-name">${escapeHtml(org.nameZh)}</span>
-            <span class="tt-badge ${tagCls}">${tag}</span>
-          </div>
-          ${pieceSub}
-        `;
-        const rect = mount.getBoundingClientRect();
-        tooltip.style.left = `${Math.min(rect.width - 210, Math.max(12, clientX - rect.left + 14))}px`;
-        tooltip.style.top = `${Math.min(rect.height - 62, Math.max(12, clientY - rect.top - 12))}px`;
-        tooltip.style.display = 'flex';
-      },
-      onPinsProject: renderFloatingPins,
-      onAutoRotateChange: (active) => {
-        state.autoRotate = active;
-        const btn = $('btn-toggle-rotate');
-        if (btn) btn.classList.toggle('is-active', active);
-      }
-    });
-
     bindEvents();
     refreshAll();
+
+    let viewerStarted = false;
+    function start3DViewerOnce() {
+      if (viewerStarted) return;
+      viewerStarted = true;
+
+      const mount = $('canvas-mount');
+      const tooltip = $('hover-tooltip');
+      const loader = $('atlas-loader');
+      const loaderBar = $('atlas-loader-bar');
+      const loaderText = $('atlas-loader-text');
+      const orgDict = organMap();
+
+      try {
+        viewer = new global.Body3DViewer(mount, ORGANS, {
+          onLoadProgress: (ratio) => {
+            const pct = Math.round(ratio * 100);
+            if (loaderBar) loaderBar.style.width = `${pct}%`;
+            if (loaderText) loaderText.textContent = `載入真實 3D 解剖結構… ${pct}%`;
+          },
+          onAtlasReady: (info) => {
+            state.hasMuscles = !!(info && info.hasMuscles);
+            if (loader) loader.classList.add('is-hidden');
+            refreshAll();
+          },
+          onLoadError: (err) => {
+            if (loaderText) {
+              loaderText.textContent = `3D 模型載入失敗：${err && err.message ? err.message : '請以本機伺服器或單檔離線版開啟'}`;
+            }
+            setTimeout(() => {
+              if (loader) loader.classList.add('is-hidden');
+            }, 1800);
+          },
+          onOrganClick: (organId) => {
+            state.selectedOrganId = organId;
+            if (organId && viewer) {
+              viewer.flyToOrgan(organId);
+            }
+            renderRightPanel();
+          },
+          onOrganHover: (organId, piece, clientX, clientY) => {
+            if (!organId || !orgDict[organId]) {
+              tooltip.style.display = 'none';
+              return;
+            }
+            const org = orgDict[organId];
+            const isEx = excludedOrganIdsSet().has(organId);
+            const tag = state.noPolicyMode ? '無保單覆蓋' : isEx ? '含不保事項' : '受保範圍內';
+            const tagCls = state.noPolicyMode || isEx ? 'tt-red' : 'tt-green';
+            const pieceSub = piece ? `<span class="tt-sub">${escapeHtml(piece.en)}</span>` : '';
+            tooltip.innerHTML = `
+              <div class="tt-main">
+                <span class="tt-name">${escapeHtml(org.nameZh)}</span>
+                <span class="tt-badge ${tagCls}">${tag}</span>
+              </div>
+              ${pieceSub}
+            `;
+            const rect = mount.getBoundingClientRect();
+            tooltip.style.left = `${Math.min(rect.width - 210, Math.max(12, clientX - rect.left + 14))}px`;
+            tooltip.style.top = `${Math.min(rect.height - 62, Math.max(12, clientY - rect.top - 12))}px`;
+            tooltip.style.display = 'flex';
+          },
+          onPinsProject: renderFloatingPins,
+          onAutoRotateChange: (active) => {
+            state.autoRotate = active;
+            const btn = $('btn-toggle-rotate');
+            if (btn) btn.classList.toggle('is-active', active);
+          }
+        });
+      } catch (err) {
+        if (loaderText) loaderText.textContent = '3D 視圖初始化失敗（仍可使用清單與報告功能）';
+        if (loader) loader.classList.add('is-hidden');
+      }
+    }
+
+    initAuthGate(start3DViewerOnce);
   }
 
   if (document.readyState === 'loading') {
