@@ -785,12 +785,46 @@
       box-shadow: 0 8px 24px rgba(15, 42, 67, 0.14);
     }
 
+    .export-page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 2px 4px 8px;
+    }
+
     .export-page-caption {
-      font-size: 11px;
+      font-size: 12.5px;
       font-weight: 700;
-      color: var(--pres-muted);
-      margin-bottom: 6px;
-      padding-left: 4px;
+      color: var(--navy);
+    }
+
+    .export-page-dl-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--cream);
+      color: var(--navy);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+
+    .export-page-dl-btn:hover { background: var(--card-alt); }
+
+    .export-page-count-pill {
+      display: inline-flex;
+      align-items: center;
+      background: var(--green-bg);
+      color: var(--green);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
     }
 
     .export-page-frame canvas {
@@ -1410,7 +1444,7 @@
       <div class="export-header">
         <div class="export-title-block">
           <h3 id="export-modal-title">匯出視覺圖表報告（免經系統列印 · 直接下載）</h3>
-          <p>一鍵生成高解像度 4 頁 A4 橫向大字視覺 Dashboard PDF 或 PNG 圖卡，方便 WhatsApp / 電郵發送畀客戶</p>
+          <p>一鍵生成高解像度 A4 橫向大字視覺 Dashboard PDF（按不保項目數量自動分頁，逐項詳列 3 大常見併發症）</p>
         </div>
         <div class="export-client-wrap">
           <label for="export-client-name">客戶稱呼（選填）</label>
@@ -1422,10 +1456,7 @@
       <div class="export-toolbar">
         <div class="export-btn-group">
           <button type="button" class="exp-btn is-primary" id="btn-dl-pdf">⬇ 直接下載 4 頁 PDF</button>
-          <button type="button" class="exp-btn" id="btn-dl-png1">⬇ 第 1 頁 PNG</button>
-          <button type="button" class="exp-btn" id="btn-dl-png2">⬇ 第 2 頁 PNG</button>
-          <button type="button" class="exp-btn" id="btn-dl-png3">⬇ 第 3 頁 PNG</button>
-          <button type="button" class="exp-btn" id="btn-dl-png4">⬇ 第 4 頁 PNG</button>
+          <span class="export-page-count-pill" id="export-page-count-pill">共 4 頁</span>
           <button type="button" class="exp-btn is-subtle" id="btn-fallback-print">系統列印</button>
         </div>
         <span class="export-status" id="export-status-text">準備就緒</span>
@@ -3353,78 +3384,262 @@ void main() {
     drawWrappedText(ctx, '保留覆診報告，穩定期後主動申請覆核', c3X + 26, colY + colH - 54, col3W - 52, 19, 2);
   }
 
-  function renderMultiExclusionRows(ctx, ticked, orgDict, x, y, w, h) {
-    const showItems = ticked.slice(0, 3);
-    const footerNoteH = ticked.length > 3 ? 30 : 0;
-    const gap = 12;
-    const rowH = Math.min(176, Math.floor((h - footerNoteH - gap * (showItems.length - 1)) / showItems.length));
+  function renderPage1SummaryCards(ctx, ticked, orgDict, detailPageCount, x, y, w, h) {
+    const signH = 56;
+    const gridH = h - signH - 12;
+    const cols = 2;
+    const colGap = 12;
+    const rowGap = 10;
+    const showItems = ticked.slice(0, 10);
+    const rows = Math.ceil(showItems.length / cols);
+    const cardW = (w - colGap) / cols;
+    const cardH = Math.min(138, Math.floor((gridH - rowGap * Math.max(0, rows - 1)) / Math.max(1, rows)));
 
     showItems.forEach((ex, idx) => {
-      const ry = y + idx * (rowH + gap);
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = x + col * (cardW + colGap);
+      const cy = y + row * (cardH + rowGap);
       const org = orgDict[ex.organId];
-      fillRoundRect(ctx, x, ry, w, rowH, 12, C.white);
-      ctx.fillStyle = C.red;
-      ctx.fillRect(x, ry + 12, 5, rowH - 24);
 
-      const codeW = drawPill(ctx, ex.code, x + 18, ry + 11, C.redBg, C.red, null, `700 13px ${SANS}`, 26);
-      ctx.fillStyle = C.navy;
-      ctx.font = `700 19px ${SERIF}`;
-      drawWrappedText(ctx, ex.nameZh, x + 26 + codeW, ry + 12, w - codeW - 240, 24, 1);
+      fillRoundRect(ctx, cx, cy, cardW, cardH, 10, C.white, C.border, 1);
+      ctx.fillStyle = C.red;
+      ctx.fillRect(cx, cy + 10, 4.5, cardH - 20);
+
+      let tagX = cx + 14;
+      const codeW = drawPill(ctx, ex.code, tagX, cy + 10, C.redBg, C.red, null, `700 12px ${SANS}`, 23);
+      tagX += codeW + 6;
+      if (ex.exclusionScope === 'whole_organ') {
+        tagX += drawPill(ctx, '整器官', tagX, cy + 10, C.redBg, C.red, null, `700 11px ${SANS}`, 23) + 6;
+      } else if (ex.exclusionScope === 'unilateral') {
+        tagX += drawPill(ctx, '單側', tagX, cy + 10, '#E6EFF6', C.midBlue, null, `700 11px ${SANS}`, 23) + 6;
+      }
 
       ctx.save();
       ctx.textAlign = 'right';
-      ctx.fillStyle = C.presMuted;
-      ctx.font = `600 14px ${SANS}`;
-      ctx.fillText(`涉及部位：${cleanOrganShortName(org)}`, x + w - 18, ry + 16);
+      ctx.fillStyle = C.muted;
+      ctx.font = `600 12.5px ${SANS}`;
+      ctx.fillText(cleanOrganShortName(org), cx + cardW - 12, cy + 14);
       ctx.restore();
 
-      const py = ry + 46;
-      const ph = rowH - 56;
-      const pGap = 10;
-      const p1W = Math.round((w - 36 - pGap * 2) * 0.34);
-      const p2W = Math.round((w - 36 - pGap * 2) * 0.38);
-      const p3W = w - 36 - pGap * 2 - p1W - p2W;
-
-      fillRoundRect(ctx, x + 18, py, p1W, ph, 8, C.redBg);
-      ctx.fillStyle = C.red;
-      ctx.font = `700 13.5px ${SANS}`;
-      ctx.fillText('✕ 不保範圍', x + 28, py + 8);
       ctx.fillStyle = C.navy;
-      ctx.font = `400 14.5px ${SANS}`;
-      drawWrappedText(ctx, ex.scope, x + 28, py + 31, p1W - 20, 21, 3);
+      ctx.font = `700 16px ${SERIF}`;
+      const titleY = cy + 39;
+      drawWrappedText(ctx, ex.nameZh, cx + 14, titleY, cardW - 28, 21, cardH >= 96 ? 2 : 1);
 
-      const p2X = x + 18 + p1W + pGap;
-      fillRoundRect(ctx, p2X, py, p2W, ph, 8, C.amberBg);
-      ctx.fillStyle = C.amber;
-      ctx.font = `700 13.5px ${SANS}`;
-      ctx.fillText('▲ 併發症留意位', p2X + 10, py + 8);
-      ctx.fillStyle = C.navy;
-      ctx.font = `400 14.5px ${SANS}`;
-      const compSummary = (ex.complications || []).slice(0, 2).join('；') || '相關連帶併發症';
-      drawWrappedText(ctx, compSummary, p2X + 10, py + 31, p2W - 20, 21, 3);
-
-      const p3X = p2X + p2W + pGap;
-      fillRoundRect(ctx, p3X, py, p3W, ph, 8, C.greenBg);
-      ctx.fillStyle = C.green;
-      ctx.font = `700 13.5px ${SANS}`;
-      ctx.fillText('↻ 日後覆核機會', p3X + 10, py + 8);
-      ctx.fillStyle = C.navy;
-      ctx.font = `400 14.5px ${SANS}`;
-      drawWrappedText(ctx, ex.reunderwriteNote, p3X + 10, py + 31, p3W - 20, 21, 3);
+      if (cardH >= 104 && ex.complications && ex.complications[0]) {
+        ctx.fillStyle = C.amber;
+        ctx.font = `600 12.5px ${SANS}`;
+        drawWrappedText(ctx, `▲ 併發症：${ex.complications[0]}`, cx + 14, cy + cardH - 26, cardW - 28, 17, 1);
+      }
     });
 
-    if (ticked.length > 3) {
-      ctx.fillStyle = C.presMuted;
-      ctx.font = `600 14px ${SANS}`;
-      ctx.fillText(
-        `另有 ${ticked.length - 3} 項已勾選不保條款，已一併顯示於左側 3D 人體透視圖及第 2–3 頁 10 大系統圖譜。`,
-        x + 4,
-        y + h - 22
-      );
-    }
+    // Bottom Signpost Banner
+    const sy = y + h - signH;
+    fillRoundRect(ctx, x, sy, w, signH, 10, C.navy);
+    ctx.fillStyle = C.gold;
+    ctx.fillRect(x, sy + 10, 5, signH - 20);
+
+    const overflowNote = ticked.length > 10 ? `（上表顯示前 10 項 · 全數 ${ticked.length} 項無一遺漏）` : '';
+    ctx.fillStyle = C.gold;
+    ctx.font = `700 14.5px ${SANS}`;
+    ctx.fillText(`→ 已自動分頁詳列全部 ${ticked.length} 項不保條款及每項「最常見 3 大併發症例子」`, x + 18, sy + 10);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = `500 13.5px ${SANS}`;
+    ctx.fillText(`請參閱第 2 至第 ${1 + detailPageCount} 頁逐項明細${overflowNote}`, x + 18, sy + 32);
   }
 
-  async function renderPage1Canvas(data) {
+  async function renderExclusionDetailPage(data, pageItems, pageNum, totalPages, startIdx) {
+    if (global.document && global.document.fonts && global.document.fonts.ready) {
+      await global.document.fonts.ready;
+    }
+    const logoImg = await loadImage(data.logoDataUri);
+    const { canvas, ctx } = createHiDpiCanvas();
+
+    ctx.fillStyle = C.cream;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    const ticked = data.ticked || [];
+    const endIdx = startIdx + pageItems.length;
+    const pillInfo = {
+      text: `共 ${ticked.length} 項不保 · 其餘 ${data.covered} / ${data.total} 主要器官受保`,
+      bg: C.greenBg,
+      fg: C.green
+    };
+
+    drawHeader(
+      ctx,
+      logoImg,
+      `已標註不保條款及「最常見 3 大併發症」詳解（第 ${startIdx + 1}–${endIdx} 項 / 共 ${ticked.length} 項）`,
+      '逐項列出不保範圍、3 個最常見連帶併發症疾病例子及日後有機會取消之覆核方向',
+      '',
+      data.dateStr,
+      pillInfo
+    );
+
+    const padX = 36;
+    const topY = 94;
+    const totalW = LOGICAL_W - padX * 2; // 1328px
+    const cardGap = 20;
+    const cardH = 411;
+
+    const orgDict = {};
+    (data.activeOrgans || []).forEach((o) => {
+      orgDict[o.id] = o;
+    });
+    const sysDict = {};
+    (data.systems || []).forEach((s) => {
+      sysDict[s.id] = s;
+    });
+
+    pageItems.forEach((ex, idx) => {
+      const cy = topY + idx * (cardH + cardGap);
+      const org = orgDict[ex.organId];
+      const sys = sysDict[ex.systemId];
+      const orgLabel = cleanOrganShortName(org);
+      const sysLabel = sys ? sys.nameZh : '';
+
+      fillRoundRect(ctx, padX, cy, totalW, cardH, 14, C.white, C.border, 1);
+      ctx.fillStyle = C.red;
+      ctx.fillRect(padX, cy + 14, 6, cardH - 28);
+
+      // Card Top Strip
+      let cursorX = padX + 22;
+      cursorX += drawPill(ctx, ex.code, cursorX, cy + 16, C.redBg, C.red, null, `700 14px ${SANS}`, 28) + 8;
+      if (ex.exclusionScope === 'whole_organ') {
+        cursorX += drawPill(ctx, '整個器官不保', cursorX, cy + 16, C.redBg, C.red, null, `700 13px ${SANS}`, 28) + 8;
+      } else if (ex.exclusionScope === 'unilateral') {
+        cursorX += drawPill(ctx, '單側部位不保', cursorX, cy + 16, '#E6EFF6', C.midBlue, null, `700 13px ${SANS}`, 28) + 8;
+      }
+
+      const rightTagText = `${sysLabel} · ${orgLabel}`;
+      ctx.save();
+      ctx.font = `700 13.5px ${SANS}`;
+      const rtw = ctx.measureText(rightTagText).width + 24;
+      drawPill(ctx, rightTagText, padX + totalW - rtw - 18, cy + 16, C.cardAlt, C.navy, null, `700 13.5px ${SANS}`, 28);
+      ctx.restore();
+
+      ctx.fillStyle = C.navy;
+      ctx.font = `700 23px ${SERIF}`;
+      drawWrappedText(ctx, ex.nameZh, cursorX + 4, cy + 16, totalW - (cursorX - padX) - rtw - 40, 28, 1);
+
+      ctx.fillStyle = C.border;
+      ctx.fillRect(padX + 20, cy + 58, totalW - 40, 1);
+
+      // 3 Columns inside Card
+      const bodyY = cy + 70;
+      const bodyH = cardH - 86; // 325px
+      const colGap = 16;
+      const col1W = 302;
+      const col2W = 650;
+      const col3W = totalW - 40 - col1W - col2W - colGap * 2; // 304px
+
+      // Col 1: ✕ 不保範圍
+      const c1X = padX + 20;
+      fillRoundRect(ctx, c1X, bodyY, col1W, bodyH, 10, '#FAF7F5', C.border, 1);
+      ctx.fillStyle = C.red;
+      ctx.fillRect(c1X + 12, bodyY, col1W - 24, 4);
+      drawPill(ctx, '✕  不保範圍', c1X + 14, bodyY + 14, C.redBg, C.red, null, `700 14.5px ${SANS}`, 30);
+
+      ctx.fillStyle = C.navy;
+      ctx.font = `500 17px ${SANS}`;
+      drawWrappedText(ctx, ex.scope, c1X + 14, bodyY + 56, col1W - 28, 26, 6);
+
+      fillRoundRect(ctx, c1X + 14, bodyY + bodyH - 72, col1W - 28, 58, 8, C.redBg);
+      ctx.fillStyle = C.red;
+      ctx.font = `700 12.5px ${SANS}`;
+      ctx.fillText('涉及器官／部位', c1X + 24, bodyY + bodyH - 61);
+      ctx.fillStyle = C.navy;
+      ctx.font = `700 17px ${SERIF}`;
+      drawWrappedText(ctx, orgLabel || '局部範圍', c1X + 24, bodyY + bodyH - 38, col1W - 48, 22, 1);
+
+      // Col 2: ▲ 最常見 3 大併發症例子
+      const c2X = c1X + col1W + colGap;
+      fillRoundRect(ctx, c2X, bodyY, col2W, bodyH, 10, '#FFFDF7', 'rgba(154,116,38,0.35)', 1);
+      ctx.fillStyle = C.gold;
+      ctx.fillRect(c2X + 14, bodyY, col2W - 28, 4);
+      drawPill(
+        ctx,
+        '▲  最常見 3 大併發症例子（「及其併發症」解釋參考）',
+        c2X + 16,
+        bodyY + 14,
+        C.amberBg,
+        C.amber,
+        'rgba(154,116,38,0.28)',
+        `700 14.5px ${SANS}`,
+        30
+      );
+
+      const comps = (ex.complications || []).slice(0, 3);
+      const subStartY = bodyY + 56;
+      const subGap = 9;
+      const subH = 78;
+      for (let k = 0; k < 3; k++) {
+        const sy = subStartY + k * (subH + subGap);
+        const cTxt = comps[k] || '視乎醫生診斷直接延伸之專科追蹤檢查或治療';
+        fillRoundRect(ctx, c2X + 16, sy, col2W - 32, subH, 9, C.amberBg, 'rgba(154,116,38,0.22)', 1);
+
+        fillRoundRect(ctx, c2X + 28, sy + 14, 38, 26, 6, C.lightGold);
+        ctx.fillStyle = C.amber;
+        ctx.font = `700 14.5px ${SERIF}`;
+        ctx.fillText(`0${k + 1}`, c2X + 37, sy + 18);
+
+        ctx.fillStyle = C.navy;
+        ctx.font = `500 16.5px ${SANS}`;
+        drawWrappedText(ctx, cTxt, c2X + 78, sy + 14, col2W - 108, 24, 2);
+      }
+
+      // Col 3: ↻ 日後有機會取消
+      const c3X = c2X + col2W + colGap;
+      fillRoundRect(ctx, c3X, bodyY, col3W, bodyH, 10, '#F5FAF7', C.border, 1);
+      ctx.fillStyle = C.green;
+      ctx.fillRect(c3X + 12, bodyY, col3W - 24, 4);
+      drawPill(ctx, '↻  日後有機會取消', c3X + 14, bodyY + 14, C.greenBg, C.green, null, `700 14.5px ${SANS}`, 30);
+
+      ctx.fillStyle = C.navy;
+      ctx.font = `500 16.5px ${SANS}`;
+      drawWrappedText(ctx, ex.reunderwriteNote, c3X + 14, bodyY + 56, col3W - 28, 25, 6);
+
+      fillRoundRect(ctx, c3X + 14, bodyY + bodyH - 72, col3W - 28, 58, 8, C.greenBg);
+      ctx.fillStyle = C.green;
+      ctx.font = `700 12.5px ${SANS}`;
+      ctx.fillText('顧問跟進提示', c3X + 24, bodyY + bodyH - 61);
+      ctx.fillStyle = C.navy;
+      ctx.font = `600 14px ${SANS}`;
+      drawWrappedText(ctx, '保存覆診及檢查報告，穩定期後覆核', c3X + 24, bodyY + bodyH - 38, col3W - 48, 19, 1);
+    });
+
+    // If only 1 item on the final detail page, add an informative Navy transition card below
+    if (pageItems.length === 1) {
+      const tipY = topY + cardH + cardGap;
+      const tipH = 128;
+      fillRoundRect(ctx, padX, tipY, totalW, tipH, 14, C.navy);
+      ctx.fillStyle = C.gold;
+      ctx.fillRect(padX, tipY + 14, 6, tipH - 28);
+      ctx.fillStyle = C.gold;
+      ctx.font = `700 14.5px ${SANS}`;
+      ctx.fillText(`不保明細已全數列出（共 ${ticked.length} 項）· 以下接續檢視全身保障範圍`, padX + 26, tipY + 22);
+      ctx.fillStyle = C.white;
+      ctx.font = `500 18px ${SANS}`;
+      drawWrappedText(
+        ctx,
+        `以上全部 ${ticked.length} 項不保條款以外，您依然保留全身 ${data.covered} / ${data.total} 主要器官（${data.pct}%）全面保障。下一頁將逐一詳列 10 大身體系統「包咩 vs 唔包咩」明細。`,
+        padX + 26,
+        tipY + 54,
+        totalW - 52,
+        27,
+        2
+      );
+    }
+
+    drawFooter(
+      ctx,
+      `第 ${pageNum} 頁 / 共 ${totalPages} 頁 · 「及其併發症」例子屬臨床常見情況參考，實際理賠界定須以保單正式不保條款英文原文及醫生報告為準。`
+    );
+    return canvas;
+  }
+
+  async function renderPage1Canvas(data, totalPagesOverride) {
     if (global.document && global.document.fonts && global.document.fonts.ready) {
       await global.document.fonts.ready;
     }
@@ -3594,9 +3809,16 @@ void main() {
     const exBoxH = contentH - infoH - 16; // ~596px
     fillRoundRect(ctx, rightX, exBoxY, rightW, exBoxH, 14, C.cardAlt);
 
+    const ticked = data.ticked || [];
+    const detailPageCount = ticked.length >= 2 ? Math.ceil(ticked.length / 2) : 0;
+    const totalPages = totalPagesOverride || (4 + detailPageCount);
+
     ctx.fillStyle = C.goldDark;
     ctx.font = `700 14.5px ${SANS}`;
-    ctx.fillText('不保條款拆解 Dashboard · 不保範圍 / 併發症留意位 / 日後取消機會', rightX + 18, exBoxY + 14);
+    const boxTitle = ticked.length >= 2
+      ? `已標註不保條款總覽（共 ${ticked.length} 項 · 每項 3 大併發症詳解見第 2–${1 + detailPageCount} 頁）`
+      : '不保條款拆解 Dashboard · 不保範圍 / 最常見 3 大併發症 / 日後取消機會';
+    ctx.fillText(boxTitle, rightX + 18, exBoxY + 14);
 
     const innerX = rightX + 18;
     const innerY = exBoxY + 45;
@@ -3612,7 +3834,6 @@ void main() {
       sysDict[s.id] = s;
     });
 
-    const ticked = data.ticked || [];
     if (!ticked.length) {
       fillRoundRect(ctx, innerX, innerY, innerW, 154, 12, C.white);
       ctx.fillStyle = C.green;
@@ -3627,14 +3848,14 @@ void main() {
       const ex = ticked[0];
       renderSingleExclusionPillars(ctx, ex, orgDict[ex.organId], sysDict[ex.systemId], innerX, innerY, innerW, innerH, data.covered);
     } else {
-      renderMultiExclusionRows(ctx, ticked, orgDict, innerX, innerY, innerW, innerH);
+      renderPage1SummaryCards(ctx, ticked, orgDict, detailPageCount, innerX, innerY, innerW, innerH);
     }
 
-    drawFooter(ctx, '第 1 頁 / 共 4 頁 · 實際是否屬於「及其併發症」須以保險公司正式不保條款英文原文及醫生報告為準。');
+    drawFooter(ctx, `第 1 頁 / 共 ${totalPages} 頁 · 實際是否屬於「及其併發症」須以保險公司正式不保條款英文原文及醫生報告為準。`);
     return canvas;
   }
 
-  async function renderSystemsHalfPage(data, pageNum, systemSlice, subtitleRangeLabel) {
+  async function renderSystemsHalfPage(data, pageNum, totalPages, systemSlice, subtitleRangeLabel) {
     if (global.document && global.document.fonts && global.document.fonts.ready) {
       await global.document.fonts.ready;
     }
@@ -3822,20 +4043,20 @@ void main() {
 
     drawFooter(
       ctx,
-      `第 ${pageNum} 頁 / 共 4 頁 · 各系統詳列醫學 78 個主要器官；局部不保以外之同系統其餘器官及所有完整系統均照常受保。`
+      `第 ${pageNum} 頁 / 共 ${totalPages || 4} 頁 · 各系統詳列醫學 78 個主要器官；局部不保以外之同系統其餘器官及所有完整系統均照常受保。`
     );
     return canvas;
   }
 
-  async function renderPage2Canvas(data) {
-    return renderSystemsHalfPage(data, 2, (data.systems || []).slice(0, 5), '上：第 1–5 系統');
+  async function renderPage2Canvas(data, pageNum, totalPages) {
+    return renderSystemsHalfPage(data, pageNum || 2, totalPages || 4, (data.systems || []).slice(0, 5), '上：第 1–5 系統');
   }
 
-  async function renderPage3Canvas(data) {
-    return renderSystemsHalfPage(data, 3, (data.systems || []).slice(5, 10), '下：第 6–10 系統');
+  async function renderPage3Canvas(data, pageNum, totalPages) {
+    return renderSystemsHalfPage(data, pageNum || 3, totalPages || 4, (data.systems || []).slice(5, 10), '下：第 6–10 系統');
   }
 
-  async function renderPage4Canvas(data) {
+  async function renderPage4Canvas(data, pageNum, totalPages) {
     if (global.document && global.document.fonts && global.document.fonts.ready) {
       await global.document.fonts.ready;
     }
@@ -4047,9 +4268,65 @@ void main() {
 
     drawFooter(
       ctx,
-      '第 4 頁 / 共 4 頁 · 免責聲明：比例非疾病發病率；私院費用屬香港一般參考區間，實際賠償以保單合約為準。3D 幾何引用 BodyParts3D & Human Reference Atlas（CC BY 4.0）。'
+      `第 ${pageNum || 4} 頁 / 共 ${totalPages || 4} 頁 · 免責聲明：比例非疾病發病率；私院費用屬香港一般參考區間，實際賠償以保單合約為準。3D 幾何引用 BodyParts3D & Human Reference Atlas（CC BY 4.0）。`
     );
     return canvas;
+  }
+
+  async function renderReportPages(data) {
+    const ticked = data.ticked || [];
+    const hasExtraDetailPages = ticked.length >= 2;
+    const detailPageCount = hasExtraDetailPages ? Math.ceil(ticked.length / 2) : 0;
+    const totalPages = 1 + detailPageCount + 3;
+
+    const tasks = [];
+    tasks.push({
+      title: hasExtraDetailPages
+        ? `第 1 頁 · 3D 保障透視大局與全部 ${ticked.length} 項不保總覽`
+        : '第 1 頁 · 3D 保障透視大局與三欄不保／併發症拆解',
+      filename: 'issac-talk-保障覆蓋-P1-總覽.png',
+      promise: renderPage1Canvas(data, totalPages)
+    });
+
+    if (hasExtraDetailPages) {
+      for (let d = 0; d < detailPageCount; d++) {
+        const startIdx = d * 2;
+        const slice = ticked.slice(startIdx, startIdx + 2);
+        const pageNum = 2 + d;
+        tasks.push({
+          title: `第 ${pageNum} 頁 · 不保條款及 3 大併發症詳解（第 ${startIdx + 1}–${startIdx + slice.length} 項）`,
+          filename: `issac-talk-保障覆蓋-P${pageNum}-不保及併發症明細.png`,
+          promise: renderExclusionDetailPage(data, slice, pageNum, totalPages, startIdx)
+        });
+      }
+    }
+
+    const sys1Page = 2 + detailPageCount;
+    const sys2Page = 3 + detailPageCount;
+    const costPage = 4 + detailPageCount;
+
+    tasks.push({
+      title: `第 ${sys1Page} 頁 · 10 大系統「包咩 vs 唔包咩」詳解（上：心血管／呼吸／消化／神經／內分泌）`,
+      filename: `issac-talk-保障覆蓋-P${sys1Page}-系統詳解第1至5.png`,
+      promise: renderPage2Canvas(data, sys1Page, totalPages)
+    });
+    tasks.push({
+      title: `第 ${sys2Page} 頁 · 10 大系統「包咩 vs 唔包咩」詳解（下：泌尿／生殖／骨骼關節／皮膚淋巴／眼耳鼻喉）`,
+      filename: `issac-talk-保障覆蓋-P${sys2Page}-系統詳解第6至10.png`,
+      promise: renderPage3Canvas(data, sys2Page, totalPages)
+    });
+    tasks.push({
+      title: `第 ${costPage} 頁 · 仍然受保重大醫療開支對比（香港私院參考）`,
+      filename: `issac-talk-保障覆蓋-P${costPage}-重大醫療開支對比.png`,
+      promise: renderPage4Canvas(data, costPage, totalPages)
+    });
+
+    const canvases = await Promise.all(tasks.map((t) => t.promise));
+    return tasks.map((t, idx) => ({
+      canvas: canvases[idx],
+      title: t.title,
+      filename: t.filename
+    }));
   }
 
   // Pure-JS Multi-Page PDF 1.4 Binary Packager (A4 Landscape: 841.89 x 595.28 pt)
@@ -4179,7 +4456,9 @@ void main() {
   }
 
   const exporter = {
+    renderReportPages,
     renderPage1Canvas,
+    renderExclusionDetailPage,
     renderPage2Canvas,
     renderPage3Canvas,
     renderPage4Canvas,
@@ -5278,7 +5557,8 @@ void main() {
         scope: '顧問現場手動加入之客戶個別不保事項，僅針對此部位條款範圍。',
         complications: [
           `與「${nameVal}」直接關聯之局部復發或進一步專科手術`,
-          '同一病況延伸之追蹤影像檢查或術後局部處理'
+          '同一病況延伸之專科定期影像追蹤、覆檢或門診治療',
+          '同部位術後局部併發症處理或二度修正手術'
         ],
         reunderwriteNote: '建議保留醫療報告及覆診紀錄，視乎康復穩定期限日後再檢視覆核機會。'
       });
@@ -5429,46 +5709,17 @@ void main() {
     $('btn-dl-pdf').addEventListener('click', () => {
       if (!exportCanvases.length || !global.ReportExporter) return;
       const status = $('export-status-text');
-      status.textContent = '正在封裝 4 頁 A4 PDF…';
+      const totalP = exportCanvases.length;
+      status.textContent = `正在封裝 ${totalP} 頁 A4 PDF…`;
       try {
         const blob = global.ReportExporter.buildPdfBlobFromCanvases(exportCanvases);
         const dateTag = new Date().toISOString().slice(0, 10);
         global.ReportExporter.triggerDownload(blob, `issac-talk-保障覆蓋報告-${dateTag}.pdf`);
-        status.textContent = '已觸發下載 4 頁 PDF ✓';
+        status.textContent = `已觸發下載 ${totalP} 頁 PDF ✓`;
       } catch (err) {
         status.textContent = `PDF 下載失敗：${err.message || err}`;
       }
     });
-
-    $('btn-dl-png1').addEventListener('click', () => {
-      if (!exportCanvases[0] || !global.ReportExporter) return;
-      global.ReportExporter.downloadCanvasPng(exportCanvases[0], 'issac-talk-保障覆蓋-P1-總覽與不保明細.png');
-      $('export-status-text').textContent = '已觸發下載第 1 頁 PNG ✓';
-    });
-
-    $('btn-dl-png2').addEventListener('click', () => {
-      if (!exportCanvases[1] || !global.ReportExporter) return;
-      global.ReportExporter.downloadCanvasPng(exportCanvases[1], 'issac-talk-保障覆蓋-P2-系統詳解第1至5.png');
-      $('export-status-text').textContent = '已觸發下載第 2 頁 PNG ✓';
-    });
-
-    const btnPng3 = $('btn-dl-png3');
-    if (btnPng3) {
-      btnPng3.addEventListener('click', () => {
-        if (!exportCanvases[2] || !global.ReportExporter) return;
-        global.ReportExporter.downloadCanvasPng(exportCanvases[2], 'issac-talk-保障覆蓋-P3-系統詳解第6至10.png');
-        $('export-status-text').textContent = '已觸發下載第 3 頁 PNG ✓';
-      });
-    }
-
-    const btnPng4 = $('btn-dl-png4');
-    if (btnPng4) {
-      btnPng4.addEventListener('click', () => {
-        if (!exportCanvases[3] || !global.ReportExporter) return;
-        global.ReportExporter.downloadCanvasPng(exportCanvases[3], 'issac-talk-保障覆蓋-P4-重大醫療開支對比.png');
-        $('export-status-text').textContent = '已觸發下載第 4 頁 PNG ✓';
-      });
-    }
 
     $('btn-fallback-print').addEventListener('click', () => {
       closeExportModal();
@@ -5515,33 +5766,47 @@ void main() {
     if (!global.ReportExporter) return;
     const container = $('export-preview-pages');
     const status = $('export-status-text');
-    status.textContent = '正在渲染 4 頁高解像度大字圖表…';
+    const dlPdfBtn = $('btn-dl-pdf');
+    const countPill = $('export-page-count-pill');
+    status.textContent = '正在渲染高解像度大字圖表…';
     const data = buildExportContextData();
-    const [c1, c2, c3, c4] = await Promise.all([
-      global.ReportExporter.renderPage1Canvas(data),
-      global.ReportExporter.renderPage2Canvas(data),
-      global.ReportExporter.renderPage3Canvas(data),
-      global.ReportExporter.renderPage4Canvas(data)
-    ]);
-    exportCanvases = [c1, c2, c3, c4];
+
+    const pages = await global.ReportExporter.renderReportPages(data);
+    exportCanvases = pages.map((p) => p.canvas);
     container.innerHTML = '';
 
-    [
-      { canvas: c1, title: '第 1 頁 · 3D 保障透視大局與三欄不保／併發症拆解' },
-      { canvas: c2, title: '第 2 頁 · 10 大系統「包咩 vs 唔包咩」詳解（上：心血管／呼吸／消化／神經／內分泌）' },
-      { canvas: c3, title: '第 3 頁 · 10 大系統「包咩 vs 唔包咩」詳解（下：泌尿／生殖／骨骼關節／皮膚淋巴／眼耳鼻喉）' },
-      { canvas: c4, title: '第 4 頁 · 仍然受保重大醫療開支對比（香港私院參考）' }
-    ].forEach((item) => {
+    if (dlPdfBtn) dlPdfBtn.textContent = `⬇ 直接下載 ${pages.length} 頁 PDF`;
+    if (countPill) countPill.textContent = `共 ${pages.length} 頁`;
+
+    pages.forEach((item, idx) => {
       const frame = document.createElement('div');
       frame.className = 'export-page-frame';
+
+      const head = document.createElement('div');
+      head.className = 'export-page-head';
+
       const cap = document.createElement('div');
       cap.className = 'export-page-caption';
       cap.textContent = item.title;
-      frame.appendChild(cap);
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'export-page-dl-btn';
+      dlBtn.setAttribute('data-dl-page', String(idx + 1));
+      dlBtn.textContent = `⬇ 下載第 ${idx + 1} 頁 PNG`;
+      dlBtn.addEventListener('click', () => {
+        if (!global.ReportExporter) return;
+        global.ReportExporter.downloadCanvasPng(item.canvas, item.filename);
+        status.textContent = `已觸發下載第 ${idx + 1} 頁 PNG ✓`;
+      });
+
+      head.appendChild(cap);
+      head.appendChild(dlBtn);
+      frame.appendChild(head);
       frame.appendChild(item.canvas);
       container.appendChild(frame);
     });
-    status.textContent = '4 頁預覽已更新 · 可直接下載 PDF 或各頁 PNG';
+    status.textContent = `${pages.length} 頁預覽已更新 · 可直接下載 PDF 或逐頁 PNG`;
   }
 
   function openExportModal() {
